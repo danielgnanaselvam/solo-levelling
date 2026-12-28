@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Solo Levelling</title>
+<style>
+:root{--bg:#111827;--panel:#1b2436;--line:#2e3a52;--fg:#e8ecf4;--dim:#a3aec2;--sun:#f5b14c;--ok:#6fcf97;--bad:#ff8f80}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 Roboto,system-ui,sans-serif;padding:0 18px 96px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
+h1{font-size:20px;font-weight:600}h2{font-size:18px;font-weight:600;margin:30px 0 10px}
+.dim{color:var(--dim);font-size:14px}
+header{padding:18px 0 4px}
+.times{display:flex;gap:28px;margin:16px 0 6px}
+.times b{display:block;font-size:42px;line-height:1.1;font-weight:300;font-variant-numeric:tabular-nums}
+.times b small{font-size:16px;font-weight:400;margin-left:4px}
+.times .w b{color:var(--sun)}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:16px;align-items:start}
+.step{border-top:3px solid var(--line);padding-top:6px;font-size:13px;color:var(--dim)}
+.step strong{display:block;color:inherit;font-size:15px;font-weight:500}
+.step.on{border-color:var(--sun);color:var(--fg)}.step.past{border-color:var(--ok)}
+.h{border-bottom:1px solid var(--line);padding:14px 0}
+.h .top{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.h .name{font-weight:500}.h .run{font-size:13px;color:var(--dim);white-space:nowrap}
+.warn{color:var(--sun);font-size:14px;margin-top:4px}.over{color:var(--bad)}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.b{min-height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
+.b[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#0d2417;font-weight:500}
+.b.min[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#2b1c03}
+.b:disabled{opacity:.45}
+.bar{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.order{display:grid;grid-template-columns:78px 1fr;gap:8px 10px}.order span:nth-child(odd){color:var(--sun);font-variant-numeric:tabular-nums}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.d{aspect-ratio:1;border-radius:8px;background:var(--panel);border:2px solid transparent;font-size:13px;display:grid;place-items:center;color:var(--dim);padding:0}
+.d.a{background:#31533f;color:var(--fg)}.d.f{background:var(--ok);color:#0d2417}.d.sel{border-color:var(--sun)}.d:disabled{opacity:.4}
+.set{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.set>div{min-width:0}.set .b{flex:none}
+input[type=text]{flex:1;min-width:0;height:46px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr)}
+nav button{height:60px;color:var(--dim)}nav button[aria-current=page]{color:var(--sun);font-weight:500;box-shadow:inset 0 3px var(--sun)}
+section[hidden]{display:none}
+</style></head><body>
+<header><h1 id="title"></h1><div class="dim" id="sub"></div></header>
+<main id="main"></main>
+<nav><button data-t="today">Today</button><button data-t="locks">Locks</button><button data-t="progress">Progress</button><button data-t="setup">Setup</button></nav>
+<script>
+"use strict";
+const N=window.Native||null;
+const WAKE=[330,300,270,240],LIGHTS=[1350,1320,1290,1260];
+const pad=n=>String(n).padStart(2,"0");
+const iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const D=k=>{const p=k.split("-");return new Date(+p[0],p[1]-1,+p[2],12)};
+const add=(k,n)=>{const d=D(k);d.setDate(d.getDate()+n);return iso(d)};
+const diff=(a,b)=>Math.round((D(b)-D(a))/864e5);
+const clock=m=>{const h=Math.floor(m/60)%24;return{t:(h%12||12)+":"+pad(m%60),ap:h<12?"AM":"PM"}};
+const ct=m=>{const c=clock(m);return c.t+" "+c.ap};
+const nice=(k,o)=>D(k).toLocaleDateString("en-GB",o||{day:"numeric",month:"short"});
+const BOOKS=[["Mark",16],["John",21],["Acts",28],["Romans",16],["Proverbs",31],["Luke",24],["James",5],["Psalms",150]];
+const FIRST="2026-12-29";
+let S={starts:[0,7,14,21].map(n=>add(FIRST,n)),undo:[],days:{},alarm:true,reminders:true,limit:30,own:[]};
+let st={},today,sel,tab="today";
+try{const s=N?N.load():"";if(s)S=Object.assign(S,JSON.parse(s))}catch(e){}
+const INSTA="com.instagram.android";
+if(!S.lock)S.lock={apps:{[INSTA]:S.limit},morning:true};
+S.names=S.names||{[INSTA]:"Instagram"};
+const save=()=>{if(N)N.save(JSON.stringify(S))};
+const stage=k=>{let s=0;for(let i=1;i<4;i++)if(k>=S.starts[i])s=i;return s};
+const rec=k=>S.days[k]||{};
+const HAB=["sleep","wake","bible","move","insta"];
+const habits=()=>HAB.concat(S.own.map(o=>o.id));
+function kept(id,k){const v=rec(k)[id];
+  if(id==="insta"){if(v)return v!=="n";const m=rec(k).m;return m!=null&&m<=lim(k)}
+  return v==="y"||v==="m"}
+const lim=k=>rec(k).l||S.limit;
+const since=id=>{const o=S.own.find(x=>x.id===id);return o?o.from:FIRST};
+function run(id){let n=0,miss=0;for(let k=today;k>=since(id);k=add(k,-1)){
+  if(kept(id,k)){n++;miss=0}else if(k!==today||(id==="insta"&&rec(k).m>lim(k))){if(++miss===2)break}}return n}
+function chapter(k){let n=0;for(let d=FIRST;d<k;d=add(d,1))if(rec(d).bible==="y")n++;
+  for(const[b,c]of BOOKS){if(n<c)return b+" "+(n+1);n-=c}return"your choice of chapter"}
+function set(id,v){const r=S.days[sel]=Object.assign({},rec(sel));if(r[id]===v)delete r[id];else r[id]=v;save();draw()}
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function btn(text,fn,cls,on){const b=el("button","b "+(cls||""),text);b.type="button";if(on!=null)b.setAttribute("aria-pressed",on);b.onclick=fn;return b}
+
+function info(id){const s=stage(sel),full=diff(FIRST,sel)>=14;
+  return{sleep:["Lights out by "+ct(LIGHTS[s])+" last night"],
+  wake:["Up at "+ct(WAKE[s])],
+  bible:["Bible: "+chapter(sel),"One chapter","5 verses"],
+  move:["Exercise",full?"40 pushups, 50 squats, 50 sit-ups, 40 shoulder presses, 55 s plank":"20 pushups, 25 squats, 25 sit-ups, 20 shoulder presses, 30 s plank","10 pushups"],
+  insta:["Instagram under "+lim(sel)+" min"]}[id]||[S.own.find(o=>o.id===id).name]}
+function habit(id){const[name,desc,min]=info(id),r=rec(sel),v=r[id],h=el("div","h"),t=el("div","top");
+  t.append(el("span","name",name),el("span","run",run(id)?run(id)+" kept":""));h.append(t);
+  if(desc)h.append(el("div","dim",desc));
+  if(id==="insta"&&r.m!=null){const over=r.m>lim(sel);h.append(el("div","dim"+(over?" over":""),r.m+" min used"+(sel===today?" so far":"")));
+    const b=el("div","bar"),i=el("i");i.style.width=Math.min(100,r.m/lim(sel)*100)+"%";if(over)i.style.background="var(--bad)";b.append(i);h.append(b);return h}
+  const y=add(sel,-1);
+  if(sel===today&&y>=since(id)&&!kept(id,y)&&!kept(id,sel))h.append(el("div","warn","Missed yesterday. Don't miss twice"+(min?": "+min+" is enough.":".")));
+  const row=el("div","row");row.append(btn("Done",()=>set(id,"y"),"",v==="y"));
+  if(min)row.append(btn("Minimum: "+min,()=>set(id,"m"),"min",v==="m"));
+  row.querySelectorAll("button").forEach(b=>b.disabled=today<FIRST);h.append(row);return h}
+
+function viewToday(m){const s=stage(sel),t=el("div","times");
+  const sb=sel===today?LIGHTS[stage(add(sel,1))]:LIGHTS[s];
+  for(const[c,l,v]of[["w","Wake",WAKE[s]],["","Lights out"+(sel===today?" tonight":""),sb]]){const d=el("div",c),b=el("b","",clock(v).t);b.append(el("small","",clock(v).ap));d.append(el("span","dim",l),b);t.append(d)}
+  if(sel===today)m.append(t);
+  if(today<FIRST)m.append(el("p","warn","Starts tomorrow. Set the phone to charge outside the bedroom and sleep now."));
+  if(sel!==today){const b=btn("Back to today",()=>{sel=today;draw()});b.style.marginTop="12px";m.append(b)}
+  m.append(el("h2","","Habits"));habits().filter(id=>sel>=since(id)||today<FIRST).forEach(id=>m.append(habit(id)));
+  if(sel!==today)return;
+  m.append(el("h2","","Morning order"));const o=el("div","order"),w=WAKE[s];
+  const L=[[w,"Water, wash face, lights on"],[w+15,"Bible"],[w+35,"Exercise"],[w+75,"Bath, plan the day"]];
+  const dow=D(sel).getDay();if(sel>="2027-02-01"&&dow>0&&dow<6)L.push([360,"Coding, one hour"]);
+  L.sort((a,b)=>a[0]-b[0]).forEach(([a,b])=>o.append(el("span","",ct(a)),el("span","",b)));m.append(o,el("p","dim","No phone until Bible and exercise are done."))
+  m.lastChild.style.marginTop="10px"}
+
+function viewProgress(m){m.append(el("h2","","Sleep steps"));const s=stage(today),g=el("div","steps");
+  WAKE.forEach((w,i)=>{const d=el("div","step"+(i===s?" on":i<s?" past":""));d.append(el("strong","",ct(w)),el("span","","from "+nice(S.starts[i])));g.append(d)});m.append(g);
+  if(s<3){const r=el("div","row");r.append(btn("Repeat this week",()=>{S.undo.push(S.starts.slice());S.starts=S.starts.map((k,i)=>i>s?add(k,7):k);save();draw()}));
+    if(S.undo.length)r.append(btn("Undo",()=>{S.starts=S.undo.pop();save();draw()}));m.append(r,el("p","dim","Struggling? Repeating moves the later steps back by a week."));m.lastChild.style.marginTop="8px"}
+  m.append(el("h2","","Last 5 weeks"));const c=el("div","cal"),hs=habits();
+  const lead=(D(today).getDay()+6)%7,first=add(today,-lead-28);
+  for(let i=0;i<35;i++){const k=add(first,i),n=hs.filter(h=>kept(h,k)&&k>=since(h)).length,tot=hs.filter(h=>k>=since(h)).length;
+    const b=el("button","d"+(tot&&n===tot?" f":n?" a":"")+(k===sel?" sel":""),D(k).getDate());b.disabled=k<FIRST||k>today;
+    b.setAttribute("aria-label",nice(k)+", "+n+" of "+tot+" kept");b.onclick=()=>{sel=k;tab="today";draw();scrollTo(0,0)};c.append(b)}
+  m.append(c,el("p","dim","Bright green: every habit kept. Dark green: some kept. Tap a day to correct it."));m.lastChild.style.marginTop="8px";
+  m.append(el("h2","","Days kept"));hs.forEach(id=>{const x=el("div","set");let n=0;for(let k=since(id);k<=today;k=add(k,1))if(kept(id,k))n++;
+    const nm={sleep:"Lights out on time",wake:"Up on time",bible:"Bible",move:"Exercise",insta:"Instagram limit"}[id]||info(id)[0];
+    x.append(el("div","",nm),el("div","dim",n+" of "+Math.max(0,diff(since(id),today)+1)));m.append(x)})}
+
+// ---- app locks. Stricter changes apply now; looser ones wait until tomorrow.
+const copy=o=>JSON.parse(JSON.stringify(o));
+const wanted=()=>copy(S.next?S.next.lock:S.lock);
+function syncLimit(){if(S.lock.apps[INSTA])S.limit=S.lock.apps[INSTA]}
+function change(fn){const n=wanted();fn(n);const now=copy(n);now.morning=S.lock.morning||n.morning;
+  for(const p in S.lock.apps)now.apps[p]=p in n.apps?Math.min(S.lock.apps[p],n.apps[p]):S.lock.apps[p];
+  const same=now.morning===n.morning&&Object.keys(now.apps).every(p=>now.apps[p]===n.apps[p]);
+  S.lock=now;if(same)delete S.next;else S.next={date:add(today,1),lock:n};syncLimit();save();refresh()}
+let picking=false,list=null;
+const mins=n=>n?n+" min a day":"Always locked";
+function viewLocks(m){const n=wanted();
+  if(!st.usage||!st.overlay){m.append(el("p","warn","Locks are off until these are turned on:"));m.lastChild.style.marginTop="14px";
+    if(!st.usage)line(m,"Usage access","",btn("Turn on",()=>N&&N.fix("usage")));
+    if(!st.overlay)line(m,"Display over other apps","",btn("Turn on",()=>N&&N.fix("overlay")));
+    line(m,"Greyed out?","Try it once, then App info, three dots, Allow restricted settings",btn("App info",()=>N&&N.fix("app")))}
+  if(picking)return picker(m,n);
+  m.append(el("h2","","Locked apps"));const ps=[...new Set([...Object.keys(S.lock.apps),...Object.keys(n.apps)])];
+  if(!ps.length)m.append(el("p","dim","None yet."));
+  ps.forEach(p=>{const h=el("div","h"),t=el("div","top"),cur=S.lock.apps[p],nx=n.apps[p],u=(st.mins||{})[p];
+    t.append(el("span","name",S.names[p]||p),el("span","run",mins(cur)));h.append(t);
+    if(cur&&u!=null)h.append(el("div","dim"+(u>=cur?" over":""),u>=cur?"Limit reached. Locked until tomorrow":u+" min used today"));
+    if(nx!==cur)h.append(el("div","warn","From tomorrow: "+(nx==null?"not locked":mins(nx).toLowerCase())));
+    const r=el("div","row");
+    if(nx==null)r.append(btn("Keep locked",()=>change(x=>{x.apps[p]=cur})));
+    else{const a=btn("\u2212 5",()=>change(x=>{x.apps[p]=Math.max(0,nx-5)})),b=btn("+ 5",()=>change(x=>{x.apps[p]=Math.min(180,nx+5)}));
+      a.setAttribute("aria-label","5 minutes less");b.setAttribute("aria-label","5 minutes more");a.disabled=nx===0;
+      r.append(a,b,btn("Remove",()=>change(x=>{delete x.apps[p]})))}
+    h.append(r);m.append(h)});
+  const add1=btn("Add an app",()=>{picking=true;try{list=N?JSON.parse(N.apps()):[]}catch(e){list=[]}draw();scrollTo(0,0)});add1.style.marginTop="14px";m.append(add1);
+  m.append(el("h2","","Night and morning"));
+  line(m,"Lock at night and until Bible and exercise are done",n.morning!==S.lock.morning?"Turns off from tomorrow":"From lights out until you mark both. The minimum counts",
+    btn(n.morning?"On":"Off",()=>change(x=>{x.morning=!x.morning}),"",n.morning));
+  m.append(el("p","dim","Making a lock stricter works at once. Making it looser starts tomorrow, so you can't give in on the spot."));m.lastChild.style.marginTop="14px"}
+function picker(m,n){const r=el("div","row"),q=el("input");q.type="text";q.placeholder="Search apps";q.setAttribute("aria-label","Search apps");
+  r.append(q,btn("Done",()=>{picking=false;draw();scrollTo(0,0)}));m.append(r);const box=el("div");m.append(box);
+  const show=()=>{box.textContent="";list.filter(a=>a[1].toLowerCase().includes(q.value.trim().toLowerCase())).forEach(([p,name])=>{
+    const on=p in n.apps;line(box,name,on?mins(n.apps[p]):"",on?null:btn("Lock",()=>{const y=scrollY;S.names[p]=name;change(x=>{x.apps[p]=30});scrollTo(0,y)}))});
+    if(!box.firstChild)box.append(el("p","dim","No apps found."))};q.oninput=show;show()}
+
+function line(m,title,text,b){const x=el("div","set"),d=el("div");d.append(el("div","",title));if(text)d.append(el("div","dim",text));x.append(d);if(b)x.append(b);m.append(x)}
+function viewSetup(m){m.append(el("h2","","Permissions"));
+  const p=(k,t,why)=>line(m,t,st[k]?"On":why,st[k]?null:btn("Turn on",()=>N&&N.fix(k)));
+  p("notif","Notifications","Needed for the alarm and reminders");
+  p("full","Full-screen alarm","Shows the alarm over the lock screen");
+  p("battery","Unrestricted battery","Stops the phone from silencing the alarm. Choose All apps, then Solo Levelling");
+  p("usage","Usage access","Counts minutes and sees when a locked app opens");
+  p("overlay","Display over other apps","Covers a locked app with the lock screen");
+  if(!st.usage||!st.overlay)line(m,"Is a permission greyed out?","Try turning it on once. Then open App info, tap the three dots, choose Allow restricted settings, then try again",btn("App info",()=>N&&N.fix("app")));
+  m.append(el("h2","","Alarm"));
+  const tog=(k)=>btn(S[k]?"On":"Off",()=>{S[k]=!S[k];save();draw()},"",S[k]);
+  line(m,"Wake alarm","Follows your sleep steps",tog("alarm"));
+  line(m,"Evening reminders","60 and 15 minutes before lights out",tog("reminders"));
+  line(m,"Test the alarm","Rings in 10 seconds. Lock the phone to see it",btn("Test",()=>N&&N.testAlarm()));
+  m.append(el("h2","","Your own habits"));
+  S.own.forEach(o=>line(m,o.name,"",btn("Remove",()=>{S.own=S.own.filter(x=>x!==o);save();draw()})));
+  const f=el("form","row"),i=el("input");i.type="text";i.placeholder="Add a habit";i.maxLength=60;i.setAttribute("aria-label","New habit");const a=btn("Add");a.type="submit";f.append(i,a);
+  f.onsubmit=e=>{e.preventDefault();const n=i.value.trim();if(!n)return;S.own.push({id:"o"+Date.now(),name:n,from:today<FIRST?FIRST:today});save();draw()};m.append(f);
+  m.append(el("p","dim","Everything stays on this phone. The app has no internet access."));m.lastChild.style.marginTop="24px"}
+
+function draw(){const m=document.getElementById("main");m.textContent="";
+  document.getElementById("title").textContent=tab==="today"?nice(sel,{weekday:"long",day:"numeric",month:"long"}):tab==="progress"?"Progress":tab==="locks"?"App locks":"Setup";
+  const n=diff("2026-09-20",sel)+1;document.getElementById("sub").textContent=tab==="today"&&n<=365?"Day "+n+" of 365":"";
+  ({today:viewToday,progress:viewProgress,locks:viewLocks,setup:viewSetup})[tab](m);
+  document.querySelectorAll("nav button").forEach(b=>b.dataset.t===tab?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"))}
+function refresh(){const t=iso(new Date());if(t!==today){today=t;sel=t}
+  try{st=N?JSON.parse(N.status()):{}}catch(e){st={}}
+  if(S.next&&S.next.date<=today){S.lock=S.next.lock;delete S.next;syncLimit();save()}
+  let ch=false;const put=(k,o)=>{if(k<FIRST)return;S.days[k]=Object.assign({},rec(k),o);ch=true};
+  if(st.up===today&&!rec(today).wake)put(today,{wake:"y"});
+  if(st.today>=0&&(rec(today).m!==st.today||rec(today).l!==S.limit))put(today,{m:st.today,l:S.limit});
+  const y=add(today,-1);if(st.yesterday>=0&&(rec(y).m==null||st.yesterday>rec(y).m))put(y,{m:st.yesterday});
+  if(ch)save();draw()}
+window.refresh=refresh;
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;picking=false;if(tab==="today")sel=today;refresh();scrollTo(0,0)});
+refresh();
+</script></body></html>

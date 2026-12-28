@@ -1,0 +1,9 @@
+# Signing key and its password: never publish
+signing/
+*.jks
+*.keystore
+password.txt
+
+# Build output is attached to Releases
+*.apk
+*.idsig
